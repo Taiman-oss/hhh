@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TAIMAN HACKER — AI VISION</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --neon: #00ff88;
+    --neon2: #00cfff;
+    --red: #ff2244;
+    --dark: #020b0f;
+    --glass: rgba(0,255,136,0.07);
+    --border: rgba(0,255,136,0.3);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--dark);
+    color: var(--neon);
+    font-family: 'Share Tech Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* Grid background */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,255,136,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,255,136,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  header {
+    position: relative;
+    z-index: 10;
+    padding: 18px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(12px);
+  }
+
+  .logo {
+    font-family: 'Orbitron', monospace;
+    font-weight: 900;
+    font-size: 1.35rem;
+    letter-spacing: 4px;
+    color: var(--neon);
+    text-shadow: 0 0 20px var(--neon), 0 0 40px var(--neon);
+    animation: flicker 4s infinite;
+  }
+
+  .logo span { color: var(--neon2); }
+
+  @keyframes flicker {
+    0%,94%,96%,100% { opacity: 1; }
+    95% { opacity: 0.6; }
+  }
+
+  .status-bar {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--neon);
+    box-shadow: 0 0 10px var(--neon);
+    animation: pulse 1.5s infinite;
+  }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.7); }
+  }
+
+  .main {
+    position: relative;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px;
+    gap: 20px;
+  }
+
+  /* Camera frame */
+  .cam-wrapper {
+    position: relative;
+    width: 100%;
+    max-width: 720px;
+  }
+
+  .cam-frame {
+    position: relative;
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    aspect-ratio: 4/3;
+    box-shadow:
+      0 0 0 1px rgba(0,255,136,0.1),
+      0 0 40px rgba(0,255,136,0.07),
+      inset 0 0 60px rgba(0,0,0,0.8);
+  }
+
+  /* Corner brackets */
+  .cam-frame::before, .cam-frame::after,
+  .corner-br, .corner-bl {
+    content: '';
+    position: absolute;
+    width: 32px; height: 32px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .cam-frame::before {
+    top: 8px; left: 8px;
+    border-top: 2px solid var(--neon);
+    border-left: 2px solid var(--neon);
+    box-shadow: -4px -4px 12px rgba(0,255,136,0.3);
+  }
+  .cam-frame::after {
+    top: 8px; right: 8px;
+    border-top: 2px solid var(--neon);
+    border-right: 2px solid var(--neon);
+    box-shadow: 4px -4px 12px rgba(0,255,136,0.3);
+  }
+  .corner-br {
+    bottom: 8px; right: 8px;
+    border-bottom: 2px solid var(--neon);
+    border-right: 2px solid var(--neon);
+    box-shadow: 4px 4px 12px rgba(0,255,136,0.3);
+  }
+  .corner-bl {
+    bottom: 8px; left: 8px;
+    border-bottom: 2px solid var(--neon);
+    border-left: 2px solid var(--neon);
+    box-shadow: -4px 4px 12px rgba(0,255,136,0.3);
+  }
+
+  video {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  canvas#overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  /* Scan line animation */
+  .scan-line {
+    position: absolute;
+    left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--neon), transparent);
+    box-shadow: 0 0 12px var(--neon);
+    z-index: 10;
+    animation: scan 3s linear infinite;
+    opacity: 0.5;
+  }
+
+  @keyframes scan {
+    0% { top: 0%; }
+    100% { top: 100%; }
+  }
+
+  /* HUD overlays */
+  .hud-top {
+    position: absolute;
+    top: 14px; left: 50%; transform: translateX(-50%);
+    font-size: 0.6rem;
+    letter-spacing: 3px;
+    color: var(--neon2);
+    z-index: 15;
+    text-shadow: 0 0 10px var(--neon2);
+  }
+
+  .hud-bottom {
+    position: absolute;
+    bottom: 14px; left: 50%; transform: translateX(-50%);
+    font-size: 0.6rem;
+    letter-spacing: 2px;
+    color: rgba(0,255,136,0.6);
+    z-index: 15;
+    white-space: nowrap;
+  }
+
+  /* Detection labels */
+  #detection-list {
+    position: absolute;
+    top: 44px; right: 14px;
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 70%;
+    overflow: hidden;
+  }
+
+  .det-tag {
+    background: rgba(0,0,0,0.75);
+    border: 1px solid var(--neon);
+    color: var(--neon);
+    font-size: 0.58rem;
+    letter-spacing: 2px;
+    padding: 3px 8px;
+    border-radius: 2px;
+    box-shadow: 0 0 8px rgba(0,255,136,0.2);
+    animation: tagIn 0.2s ease;
+    text-transform: uppercase;
+  }
+
+  @keyframes tagIn {
+    from { opacity: 0; transform: translateX(10px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .btn {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    padding: 10px 22px;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--neon);
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--neon);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .btn:hover {
+    color: #000;
+    border-color: var(--neon);
+    box-shadow: 0 0 20px rgba(0,255,136,0.5);
+  }
+
+  .btn:hover::before { opacity: 1; }
+  .btn span { position: relative; z-index: 1; }
+
+  .btn.active {
+    background: rgba(0,255,136,0.15);
+    border-color: var(--neon);
+    box-shadow: 0 0 14px rgba(0,255,136,0.4);
+  }
+
+  .btn.cam-btn {
+    border-color: rgba(0,207,255,0.4);
+    color: var(--neon2);
+  }
+  .btn.cam-btn::before { background: var(--neon2); }
+  .btn.cam-btn:hover { box-shadow: 0 0 20px rgba(0,207,255,0.5); }
+
+  /* Stats panel */
+  .stats-panel {
+    width: 100%;
+    max-width: 720px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+  }
+
+  .stat-box {
+    background: var(--glass);
+    border: 1px solid var(--border);
+    padding: 12px 16px;
+    border-radius: 2px;
+  }
+
+  .stat-label {
+    font-size: 0.55rem;
+    letter-spacing: 3px;
+    color: rgba(0,255,136,0.5);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .stat-value {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.1rem;
+    color: var(--neon);
+    text-shadow: 0 0 10px var(--neon);
+  }
+
+  /* Model selector */
+  .model-row {
+    width: 100%;
+    max-width: 720px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .model-btn {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.62rem;
+    letter-spacing: 2px;
+    padding: 7px 14px;
+    background: transparent;
+    border: 1px solid rgba(0,207,255,0.25);
+    color: rgba(0,207,255,0.6);
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+
+  .model-btn.active, .model-btn:hover {
+    border-color: var(--neon2);
+    color: var(--neon2);
+    background: rgba(0,207,255,0.1);
+    box-shadow: 0 0 12px rgba(0,207,255,0.3);
+  }
+
+  /* Log terminal */
+  .terminal {
+    width: 100%;
+    max-width: 720px;
+    background: rgba(0,0,0,0.7);
+    border: 1px solid rgba(0,255,136,0.15);
+    border-radius: 2px;
+    padding: 12px 16px;
+    height: 90px;
+    overflow-y: auto;
+    font-size: 0.62rem;
+    color: rgba(0,255,136,0.7);
+    line-height: 1.6;
+  }
+
+  .terminal::-webkit-scrollbar { width: 3px; }
+  .terminal::-webkit-scrollbar-thumb { background: var(--border); }
+
+  .log-line { margin: 0; }
+  .log-line.warn { color: #ffcc00; }
+  .log-line.err  { color: var(--red); }
+  .log-line.ok   { color: var(--neon); }
+
+  /* Loading overlay */
+  #loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.9);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    gap: 16px;
+  }
+
+  .loader-ring {
+    width: 48px; height: 48px;
+    border: 2px solid rgba(0,255,136,0.15);
+    border-top: 2px solid var(--neon);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loader-text {
+    font-size: 0.65rem;
+    letter-spacing: 4px;
+    color: rgba(0,255,136,0.7);
+    text-transform: uppercase;
+  }
+
+  #no-camera {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    background: rgba(0,0,0,0.9);
+    z-index: 30;
+    font-size: 0.7rem;
+    letter-spacing: 3px;
+    color: var(--red);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">TAIMAN <span>HACKER</span></div>
+  <div class="status-bar">
+    <div class="status-dot"></div>
+    <span id="cam-label">KAMERA KUTILMOQDA</span>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- Model selector -->
+  <div class="model-row">
+    <button class="model-btn active" data-model="object">🎯 OBYEKT ANIQLASH</button>
+    <button class="model-btn" data-model="face">👤 YUZ ANIQLASH</button>
+    <button class="model-btn" data-model="pose">🧍 POZA ANIQLASH</button>
+    <button class="model-btn" data-model="hand">✋ QO'L ANIQLASH</button>
+  </div>
+
+  <!-- Camera -->
+  <div class="cam-wrapper">
+    <div class="cam-frame" id="camFrame">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="corner-br"></div>
+      <div class="corner-bl"></div>
+      <div class="scan-line"></div>
+      <div class="hud-top" id="hudTop">◈ SCANNING ◈</div>
+      <div class="hud-bottom" id="hudBottom">SYS::TAIMAN_HACKER v2.0 | AI_VISION_ACTIVE</div>
+      <div id="detection-list"></div>
+      <div id="loading-overlay">
+        <div class="loader-ring"></div>
+        <div class="loader-text">Model yuklanmoqda...</div>
+      </div>
+      <div id="no-camera">
+        <span>⚠ KAMERA TOPILMADI</span>
+        <span style="font-size:0.55rem;color:rgba(255,34,68,0.6)">RUXSaT BERING VA QAYTA URINIB KO'RING</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <button class="btn" id="startBtn" onclick="startCamera()"><span>▶ ISHGA TUSHUR</span></button>
+    <button class="btn cam-btn" id="flipBtn" onclick="flipCamera()"><span>⟳ KAMERA ALMASHTIR</span></button>
+    <button class="btn" id="snapBtn" onclick="takeSnapshot()"><span>◉ SCREENSHOT</span></button>
+    <button class="btn" id="stopBtn" onclick="stopCamera()" style="color:var(--red);border-color:rgba(255,34,68,0.4)"><span>■ TO'XTAT</span></button>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-panel">
+    <div class="stat-box">
+      <div class="stat-label">Aniqlangan</div>
+      <div class="stat-value" id="stat-count">0</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">FPS</div>
+      <div class="stat-value" id="stat-fps">0</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">Kamera</div>
+      <div class="stat-value" id="stat-cam" style="font-size:0.75rem">—</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">Model</div>
+      <div class="stat-value" id="stat-model" style="font-size:0.75rem">OBYEKT</div>
+    </div>
+  </div>
+
+  <!-- Terminal log -->
+  <div class="terminal" id="terminal"></div>
+</div>
+
+<!-- MediaPipe + TF scripts -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/face_detection.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<!-- COCO-SSD for object detection -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
+<script>
+// ──────────────────────────────────────────
+//  STATE
+// ──────────────────────────────────────────
+const LABELS_UZ = {
+  person:'ODAM', car:'MASHINA', bicycle:'VELOSIPED', motorcycle:'MOTOTSIKL',
+  airplane:'SAMOLYOT', bus:'AVTOBUS', train:'POYEZD', truck:'YUK MASHINASI',
+  boat:'QAYIQ', cat:'MUSHUK', dog:'IT', horse:'OT', cow:'SIG\'IR',
+  sheep:'QO\'Y', bird:'QUSH', chair:'STUL', couch:'DIVAN', bed:'TO\'SHAK',
+  'dining table':'STOL', toilet:'HOJATXONA', tv:'TELEVIZOR', laptop:'NOUTBUK',
+  mouse:'SICHQONCHA', keyboard:'KLAVIATURA', cell phone:'TELEFON',
+  book:'KITOB', clock:'SOAT', cup:'PIYOLA', bottle:'SHISHA',
+  fork:'VILCHA', knife:'PICHOQ', spoon:'QOSHIQ', pizza:'PITSA',
+  apple:'OLMA', banana:'BANAN', orange:'APELSIN', backpack:'RYUKZAK',
+  umbrella:'SOYABON', handbag:'SUMKA', suitcase:'CHAMADAN',
+  sports ball:'TO\'P', tennis racket:'RAKETKA', scissors:'QAYCHI',
+  toothbrush:'TISH CHO\'TKASI', remote:'PULT', vase:'GULDON',
+  potted plant:'O\'SIMLIK', refrigerator:'MUZLATGICH',
+  microwave:'MIKROTO\'LQIN', oven:'PECH', sink:'LAVABO',
+  fire hydrant:'SUVORKA', stop sign:'STOP BELGISI', bench:'SKAMEYKA',
+  skateboard:'SKEYTBORD', surfboard:'SERFBORD', kite:'UÇURTMA',
+  snowboard:'QORDO\'SKA', frisbee:'DISK', skis:'CHANGI',
+  baseball bat:'BASEBALL', 'traffic light':'SVETOFOR',
+  parking meter:'PARKOVKA', wine glass:'VINO STAKANI',
+  hot dog:'XOT-DOG', sandwich:'SENDVICH', donut:'DONUT', cake:'TORT',
+  bear:'AYI', zebra:'ZEBRA', giraffe:'JIRAFA', elephant:'FIL',
+  default:'NOMA\'LUM NARSA'
+};
+
+const state = {
+  stream: null,
+  facingMode: 'environment', // old camera (back)
+  activeModel: 'object',
+  cocoModel: null,
+  faceDetection: null,
+  poseDetection: null,
+  handsDetection: null,
+  running: false,
+  animFrame: null,
+  fps: 0, fpsLast: 0, fpsCount: 0,
+  detCount: 0,
+};
+
+// ──────────────────────────────────────────
+//  ELEMENTS
+// ──────────────────────────────────────────
+const video    = document.getElementById('video');
+const canvas   = document.getElementById('overlay');
+const ctx      = canvas.getContext('2d');
+const loadingEl = document.getElementById('loading-overlay');
+const noCamEl  = document.getElementById('no-camera');
+const termEl   = document.getElementById('terminal');
+const detList  = document.getElementById('detection-list');
+const hudTop   = document.getElementById('hudTop');
+
+// ──────────────────────────────────────────
+//  LOGGING
+// ──────────────────────────────────────────
+function log(msg, type='') {
+  const line = document.createElement('p');
+  line.className = 'log-line ' + type;
+  const ts = new Date().toLocaleTimeString('uz-UZ',{hour12:false});
+  line.textContent = `[${ts}] ${msg}`;
+  termEl.appendChild(line);
+  termEl.scrollTop = termEl.scrollHeight;
+  if (termEl.children.length > 80) termEl.removeChild(termEl.firstChild);
+}
+
+// ──────────────────────────────────────────
+//  MODEL BUTTONS
+// ──────────────────────────────────────────
+document.querySelectorAll('.model-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.model-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.activeModel = btn.dataset.model;
+    document.getElementById('stat-model').textContent = {
+      object:'OBYEKT', face:'YUZ', pose:'POZA', hand:'QO\'L'
+    }[state.activeModel];
+    log('Model almashtirildi: ' + btn.textContent.trim(), 'ok');
+    initModel();
+  });
+});
+
+// ──────────────────────────────────────────
+//  INIT MODELS
+// ──────────────────────────────────────────
+async function initModel() {
+  loadingEl.style.display = 'flex';
+  loadingEl.querySelector('.loader-text').textContent = 'Model yuklanmoqda...';
+
+  try {
+    if (state.activeModel === 'object') {
+      if (!state.cocoModel) {
+        log('COCO-SSD modeli yuklanmoqda...', 'warn');
+        state.cocoModel = await cocoSsd.load();
+        log('COCO-SSD tayyor ✓', 'ok');
+      }
+    } else if (state.activeModel === 'face') {
+      if (!state.faceDetection) {
+        log('MediaPipe Face yuklanmoqda...', 'warn');
+        state.faceDetection = new FaceDetection({
+          locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/${f}`
+        });
+        state.faceDetection.setOptions({ model:'short', minDetectionConfidence: 0.5 });
+        state.faceDetection.onResults(onFaceResults);
+        await state.faceDetection.initialize();
+        log('Face Detection tayyor ✓', 'ok');
+      }
+    } else if (state.activeModel === 'pose') {
+      if (!state.poseDetection) {
+        log('MediaPipe Pose yuklanmoqda...', 'warn');
+        state.poseDetection = new Pose({
+          locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`
+        });
+        state.poseDetection.setOptions({
+          modelComplexity: 1, smoothLandmarks: true,
+          enableSegmentation: false, minDetectionConfidence: 0.5,
+          minTrackingConfidence: 0.5
+        });
+        state.poseDetection.onResults(onPoseResults);
+        await state.poseDetection.initialize();
+        log('Pose Detection tayyor ✓', 'ok');
+      }
+    } else if (state.activeModel === 'hand') {
+      if (!state.handsDetection) {
+        log('MediaPipe Hands yuklanmoqda...', 'warn');
+        state.handsDetection = new Hands({
+          locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+        });
+        state.handsDetection.setOptions({
+          maxNumHands: 2, modelComplexity: 1,
+          minDetectionConfidence: 0.7, minTrackingConfidence: 0.5
+        });
+        state.handsDetection.onResults(onHandResults);
+        await state.handsDetection.initialize();
+        log('Hand Detection tayyor ✓', 'ok');
+      }
+    }
+  } catch(e) {
+    log('Model xatosi: ' + e.message, 'err');
+  }
+
+  loadingEl.style.display = 'none';
+}
+
+// ──────────────────────────────────────────
+//  CAMERA
+// ──────────────────────────────────────────
+async function startCamera() {
+  try {
+    if (state.stream) stopCamera();
+
+    log('Kamera ishga tushirilmoqda (' + (state.facingMode==='user'?'OLD':'ORQA') + ')...', 'warn');
+
+    const constraints = {
+      video: {
+        facingMode: { ideal: state.facingMode },
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      },
+      audio: false
+    };
+
+    state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+    video.srcObject = state.stream;
+    await video.play();
+
+    // Canvas size
+    video.addEventListener('loadedmetadata', () => {
+      canvas.width  = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }, { once: true });
+
+    const track = state.stream.getVideoTracks()[0];
+    const settings = track.getSettings();
+    const camName = state.facingMode === 'user' ? 'OLD' : 'ORQA';
+    document.getElementById('stat-cam').textContent = camName;
+    document.getElementById('cam-label').textContent = camName + ' KAMERA FAOL';
+    noCamEl.style.display = 'none';
+
+    state.running = true;
+    log(`Kamera ulandi: ${settings.width}×${settings.height}`, 'ok');
+
+    await initModel();
+    runDetection();
+  } catch(e) {
+    noCamEl.style.display = 'flex';
+    loadingEl.style.display = 'none';
+    log('Kamera xatosi: ' + e.message, 'err');
+  }
+}
+
+function stopCamera() {
+  state.running = false;
+  if (state.animFrame) cancelAnimationFrame(state.animFrame);
+  if (state.stream) {
+    state.stream.getTracks().forEach(t => t.stop());
+    state.stream = null;
+  }
+  video.srcObject = null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  detList.innerHTML = '';
+  document.getElementById('stat-count').textContent = '0';
+  document.getElementById('stat-fps').textContent = '0';
+  document.getElementById('stat-cam').textContent = '—';
+  document.getElementById('cam-label').textContent = 'KAMERA TO\'XTATILDI';
+  log('Kamera to\'xtatildi.', 'warn');
+}
+
+function flipCamera() {
+  state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+  log('Kamera almashtirildi: ' + (state.facingMode==='user'?'OLD':'ORQA'), 'ok');
+  if (state.stream) startCamera();
+}
+
+// ──────────────────────────────────────────
+//  DETECTION LOOP
+// ──────────────────────────────────────────
+async function runDetection() {
+  if (!state.running) return;
+
+  // FPS
+  state.fpsCount++;
+  const now = performance.now();
+  if (now - state.fpsLast >= 1000) {
+    state.fps = state.fpsCount;
+    state.fpsCount = 0;
+    state.fpsLast = now;
+    document.getElementById('stat-fps').textContent = state.fps;
+    hudTop.textContent = `◈ FPS: ${state.fps} | SCAN ◈`;
+  }
+
+  if (video.readyState >= 2) {
+    canvas.width  = video.videoWidth  || canvas.width;
+    canvas.height = video.videoHeight || canvas.height;
+
+    try {
+      if (state.activeModel === 'object') {
+        await detectObjects();
+      } else if (state.activeModel === 'face') {
+        await state.faceDetection.send({ image: video });
+      } else if (state.activeModel === 'pose') {
+        await state.poseDetection.send({ image: video });
+      } else if (state.activeModel === 'hand') {
+        await state.handsDetection.send({ image: video });
+      }
+    } catch(e) { /* silently ignore frame errors */ }
+  }
+
+  state.animFrame = requestAnimationFrame(runDetection);
+}
+
+// ──────────────────────────────────────────
+//  OBJECT DETECTION (COCO-SSD)
+// ──────────────────────────────────────────
+async function detectObjects() {
+  const preds = await state.cocoModel.detect(video);
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  detList.innerHTML = '';
+  const seen = new Set();
+
+  preds.forEach(p => {
+    const [x, y, w, h] = p.bbox;
+    const label = LABELS_UZ[p.class] || LABELS_UZ.default;
+    const conf  = Math.round(p.score * 100);
+    const key   = label;
+
+    // Draw box
+    ctx.strokeStyle = '#00ff88';
+    ctx.lineWidth   = 2;
+    ctx.shadowColor = '#00ff88';
+    ctx.shadowBlur  = 12;
+    ctx.strokeRect(x, y, w, h);
+    ctx.shadowBlur  = 0;
+
+    // Label background
+    const fontSize = Math.max(11, canvas.width * 0.018);
+    ctx.font = `bold ${fontSize}px 'Share Tech Mono', monospace`;
+    const textW = ctx.measureText(`${label} ${conf}%`).width + 10;
+    ctx.fillStyle = 'rgba(0,0,0,0.8)';
+    ctx.fillRect(x, y - fontSize - 8, textW, fontSize + 8);
+    ctx.fillStyle = '#00ff88';
+    ctx.fillText(`${label} ${conf}%`, x + 4, y - 4);
+
+    // Side tags
+    if (!seen.has(key)) {
+      seen.add(key);
+      const tag = document.createElement('div');
+      tag.className = 'det-tag';
+      tag.textContent = `${label} ${conf}%`;
+      detList.appendChild(tag);
+    }
+  });
+
+  state.detCount = preds.length;
+  document.getElementById('stat-count').textContent = preds.length;
+}
+
+// ──────────────────────────────────────────
+//  FACE DETECTION RESULTS
+// ──────────────────────────────────────────
+function onFaceResults(results) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  detList.innerHTML = '';
+
+  if (!results.detections) return;
+
+  results.detections.forEach((det, i) => {
+    const bb = det.boundingBox;
+    const x  = bb.xCenter * canvas.width  - (bb.width  * canvas.width)  / 2;
+    const y  = bb.yCenter * canvas.height - (bb.height * canvas.height) / 2;
+    const w  = bb.width  * canvas.width;
+    const h  = bb.height * canvas.height;
+    const conf = Math.round(det.score[0] * 100);
+
+    ctx.strokeStyle = '#00cfff';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = '#00cfff';
+    ctx.shadowBlur = 14;
+    ctx.strokeRect(x, y, w, h);
+    ctx.shadowBlur = 0;
+
+    const fontSize = Math.max(11, canvas.width * 0.018);
+    ctx.font = `bold ${fontSize}px 'Share Tech Mono', monospace`;
+    const lbl = `YUZ #${i+1}  ${conf}%`;
+    const tw = ctx.measureText(lbl).width + 10;
+    ctx.fillStyle = 'rgba(0,0,0,0.8)';
+    ctx.fillRect(x, y - fontSize - 8, tw, fontSize + 8);
+    ctx.fillStyle = '#00cfff';
+    ctx.fillText(lbl, x + 4, y - 4);
+
+    // Keypoints
+    if (det.landmarks) {
+      det.landmarks.forEach(kp => {
+        const kx = kp.x * canvas.width;
+        const ky = kp.y * canvas.height;
+        ctx.beginPath();
+        ctx.arc(kx, ky, 3, 0, Math.PI*2);
+        ctx.fillStyle = '#ff2244';
+        ctx.shadowColor = '#ff2244';
+        ctx.shadowBlur = 6;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      });
+    }
+
+    const tag = document.createElement('div');
+    tag.className = 'det-tag';
+    tag.style.borderColor = '#00cfff';
+    tag.style.color = '#00cfff';
+    tag.textContent = `YUZ #${i+1}  ${conf}%`;
+    detList.appendChild(tag);
+  });
+
+  document.getElementById('stat-count').textContent = results.detections.length;
+}
+
+// ──────────────────────────────────────────
+//  POSE RESULTS
+// ──────────────────────────────────────────
+function onPoseResults(results) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  detList.innerHTML = '';
+
+  if (!results.poseLandmarks) {
+    document.getElementById('stat-count').textContent = '0';
+    return;
+  }
+
+  drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, {
+    color: 'rgba(0,255,136,0.6)', lineWidth: 2
+  });
+  drawLandmarks(ctx, results.poseLandmarks, {
+    color: '#ff2244', lineWidth: 1, radius: 4
+  });
+
+  document.getElementById('stat-count').textContent = '1';
+  const tag = document.createElement('div');
+  tag.className = 'det-tag';
+  tag.textContent = 'ODAM ANIQLANID!';
+  detList.appendChild(tag);
+}
+
+// ──────────────────────────────────────────
+//  HAND RESULTS
+// ──────────────────────────────────────────
+function onHandResults(results) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  detList.innerHTML = '';
+
+  if (!results.multiHandLandmarks) {
+    document.getElementById('stat-count').textContent = '0';
+    return;
+  }
+
+  results.multiHandLandmarks.forEach((landmarks, i) => {
+    const hand = results.multiHandedness[i];
+    const label = hand.label === 'Left' ? 'CHAP QO\'L' : 'O\'NG QO\'L';
+    const conf  = Math.round(hand.score * 100);
+
+    drawConnectors(ctx, landmarks, HAND_CONNECTIONS, {
+      color: 'rgba(0,207,255,0.7)', lineWidth: 2
+    });
+    drawLandmarks(ctx, landmarks, {
+      color: '#ff2244', lineWidth: 1, radius: 3
+    });
+
+    const tag = document.createElement('div');
+    tag.className = 'det-tag';
+    tag.style.color = '#00cfff';
+    tag.style.borderColor = '#00cfff';
+    tag.textContent = `${label} ${conf}%`;
+    detList.appendChild(tag);
+  });
+
+  document.getElementById('stat-count').textContent = results.multiHandLandmarks.length;
+}
+
+// ──────────────────────────────────────────
+//  SNAPSHOT
+// ──────────────────────────────────────────
+function takeSnapshot() {
+  const snap = document.createElement('canvas');
+  snap.width  = canvas.width;
+  snap.height = canvas.height;
+  const sCtx = snap.getContext('2d');
+  sCtx.drawImage(video, 0, 0);
+  sCtx.drawImage(canvas, 0, 0);
+
+  const a = document.createElement('a');
+  a.href = snap.toDataURL('image/png');
+  a.download = `taiman_hacker_${Date.now()}.png`;
+  a.click();
+  log('Screenshot saqlandi ✓', 'ok');
+}
+
+// ──────────────────────────────────────────
+//  AUTO START
+// ──────────────────────────────────────────
+window.addEventListener('load', () => {
+  log('TAIMAN HACKER AI VISION tizimi ishga tushdi', 'ok');
+  log('Modelni tanlang va "ISHGA TUSHUR" tugmasini bosing', '');
+  loadingEl.style.display = 'none';
+});
+</script>
+</body>
+</html>
